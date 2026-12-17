@@ -3,14 +3,57 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const CLIENT_ID = '31dd8ce7bbc6f81357f77bd708d55d066d5a8e9e';
-const CLIENT_SECRET = '7082a944fa4a4e5776e0cee250bc9ae1fdbf229e62d09e0568774278efcb';
-var REFRESH_TOKEN = 'a010b57a4a2156875a7f86e397a5d255d42d52e1';
-var accessToken = 'eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJpZCI6IjE5OWFkMjdlMzI0YTVjNTE1MWYzOGU5Nzg1YmIzOTJjYmE5YTg5ZWQiLCJqdGkiOiIxOTlhZDI3ZTMyNGE1YzUxNTFmMzhlOTc4NWJiMzkyY2JhOWE4OWVkIiwiaXNzIjpudWxsLCJhdWQiOiIzMWRkOGNlN2JiYzZmODEzNTdmNzdiZDcwOGQ1NWQwNjZkNWE4ZTllIiwic3ViIjoiNTg4NTE4MDQ4OCIsImV4cCI6MTc5NTU3ODU3MywiaWF0IjoxNzk1NTU2OTczLCJ0b2tlbl90eXBlIjoiYmVhcmVyIiwic2NvcGUiOm51bGwsInBlcm0iOiIwYSIsImdyYW50VHlwZXMiOiJhdXRob3JpemF0aW9uX2NvZGUgcmVmcmVzaF90b2tlbiIsImFwcF9pZCI6IjM0Mjc4MCIsImNvbXBhbnlfaWQiOjU4ODUxODA0ODcsInJvbGUiOiJhZG0iLCJwbGFuX25hbWUiOiJQbGFub1RpdGFuaW9UaWVyMiIsImFwcHJvdmVkIjpmYWxzZX0.NPA0r5Sf1_FwQVOWKZvcSRK1SXgXZ6tjlwUY-B-yv3TFMkVrhRNchUQMS-mvFYZh7Mw6TGa-DmFH5rDbAZoPKPNmIHwBSez4uzT7vUCMNdecmtX1n1ly6OQliCRIs70Ablhqvd489fonEAAW2LkPLoW1A5bKy5DETIxmKNNVDZklod9BjIfCXSHlo2HWHTOHTPs2Sr41Vwd-fvX6zary5VgurkfZGaTTe3fvQI1u7dY4G31hGdFgLWEwBv39tuxdXuOdxzxVmJt2Og6v35HzU1L5L-TTnWhQAsoBwFg7gxHuG5vrZzzOIjiZ2I1m-QUP09gASZCSUbnlEf6q8AkLow';
-var tokenExpiry = Date.now() + (5 * 60 * 60 * 1000);
+// ---------------------------------------------------------------
+// ARMAZENAMENTO PERMANENTE
+// No Render, crie um Disk (ex.: mount path /data) e defina a
+// variavel de ambiente DATA_DIR=/data. Tokens e vendedores ficam
+// salvos la e sobrevivem a reinicios e deploys.
+// ---------------------------------------------------------------
+const DATA_DIR = process.env.DATA_DIR || __dirname;
+try { fs.mkdirSync(DATA_DIR, {recursive: true}); } catch(e) {}
+const TOKEN_FILE = path.join(DATA_DIR, 'tokens.json');
+const VENDEDORES_FILE = path.join(DATA_DIR, 'vendedores.json');
+
+const CLIENT_ID = process.env.CLIENT_ID || process.env.BLING_CLIENT_ID || '31dd8ce7bbc6f81357f77bd708d55d066d5a8e9e';
+const CLIENT_SECRET = process.env.CLIENT_SECRET || process.env.BLING_CLIENT_SECRET || '7082a944fa4a4e5776e0cee250bc9ae1fdbf229e62d09e0568774278efcb';
+
+// Refresh token inicial ("semente"). Para trocar sem commitar nada:
+// altere a variavel REFRESH_TOKEN no painel do Render e salve.
+const SEED_REFRESH = process.env.REFRESH_TOKEN || process.env.BLING_REFRESH_TOKEN || 'a010b57a4a2156875a7f86e397a5d255d42d52e1';
+
+var REFRESH_TOKEN = SEED_REFRESH;
+var accessToken = '';
+var tokenExpiry = 0;
+
+// Carrega o ultimo refresh token salvo (o Bling troca a cada renovacao)
+(function carregarTokens() {
+  try {
+    if (fs.existsSync(TOKEN_FILE)) {
+      var t = JSON.parse(fs.readFileSync(TOKEN_FILE, 'utf8'));
+      // So usa o arquivo se ele veio da mesma semente atual
+      if (t.seed === SEED_REFRESH && t.refresh_token) {
+        REFRESH_TOKEN = t.refresh_token;
+        if (t.access_token && t.expiry) {
+          accessToken = t.access_token;
+          tokenExpiry = t.expiry;
+        }
+      }
+    }
+  } catch(e) { console.error('Erro lendo tokens.json:', e.message); }
+})();
+
+function salvarTokens() {
+  try {
+    fs.writeFileSync(TOKEN_FILE, JSON.stringify({
+      seed: SEED_REFRESH,
+      refresh_token: REFRESH_TOKEN,
+      access_token: accessToken,
+      expiry: tokenExpiry
+    }));
+  } catch(e) { console.error('Erro salvando tokens.json:', e.message); }
+}
 
 const ADMIN_SENHA = 'calcados24h';
-const VENDEDORES_FILE = path.join(__dirname, 'vendedores.json');
 
 var VENDEDORES_DEFAULT = {
   '15596884435': {nome: 'Carla', tipo: 'atacado'},
@@ -18,6 +61,7 @@ var VENDEDORES_DEFAULT = {
   '15596375893': {nome: 'Ana Karine', tipo: 'atacado'},
   '15596984953': {nome: 'Raquel', tipo: 'atacado'},
   '15596999989': {nome: 'Talison', tipo: 'atacado'},
+  '15597005311': {nome: 'Caio Jardel', tipo: 'atacado'},
   '10619057007': {nome: 'Lucas', tipo: 'varejo'},
   '15596933252': {nome: 'Ana Karollyne', tipo: 'varejo'},
   '15596868930': {nome: 'Dorathy', tipo: 'varejo'},
@@ -25,7 +69,7 @@ var VENDEDORES_DEFAULT = {
   '15596884243': {nome: 'Jessica', tipo: 'varejo'},
   '15596884245': {nome: 'Larissa', tipo: 'varejo'},
   '15597002319': {nome: 'Gisele', tipo: 'varejo'},
-  '15596999818': {nome: 'Daianna', tipo: 'varejo'}
+  '15596999818': {nome: 'Kerrigan', tipo: 'varejo'}
 };
 
 function carregarVendedores() {
@@ -43,10 +87,26 @@ function salvarVendedores(v) {
 
 var vendedores = carregarVendedores();
 
+// Renovacao com trava: o refresh token do Bling so pode ser usado UMA vez.
+// Se duas renovacoes rodarem ao mesmo tempo, a segunda invalida a primeira.
+var renovando = null;
+
 function renewToken() {
+  if (renovando) return renovando;
+  renovando = doRenew().then(function(t) {
+    renovando = null;
+    return t;
+  }, function(e) {
+    renovando = null;
+    throw e;
+  });
+  return renovando;
+}
+
+function doRenew() {
   return new Promise(function(resolve, reject) {
     var creds = Buffer.from(CLIENT_ID + ':' + CLIENT_SECRET).toString('base64');
-    var body = 'grant_type=refresh_token&refresh_token=' + REFRESH_TOKEN;
+    var body = 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(REFRESH_TOKEN);
     var req = https.request({
       hostname: 'api.bling.com.br',
       path: '/Api/v3/oauth/token',
@@ -66,10 +126,11 @@ function renewToken() {
             accessToken = json.access_token;
             if (json.refresh_token) REFRESH_TOKEN = json.refresh_token;
             tokenExpiry = Date.now() + (5 * 60 * 60 * 1000);
+            salvarTokens(); // grava o refresh token novo na hora
             console.log('Token renovado!');
             resolve(accessToken);
           } else {
-            console.error('Erro:', JSON.stringify(json));
+            console.error('Erro ao renovar:', JSON.stringify(json));
             reject(json);
           }
         } catch(e) { reject(e); }
@@ -82,13 +143,19 @@ function renewToken() {
 }
 
 async function getToken() {
-  if (Date.now() > tokenExpiry - (30 * 60 * 1000)) {
+  if (!accessToken || Date.now() > tokenExpiry - (30 * 60 * 1000)) {
     await renewToken();
   }
   return accessToken;
 }
 
-setInterval(function() { renewToken().catch(console.error); }, 5 * 60 * 60 * 1000);
+// Renova de tempos em tempos e tenta de novo em 5 min se falhar
+setInterval(function() {
+  renewToken().catch(function(e) { console.error('Renovacao falhou:', e); });
+}, 4 * 60 * 60 * 1000);
+
+// Ao ligar, ja garante um token valido
+getToken().catch(function(e) { console.error('Token inicial falhou:', e); });
 
 function getBody(req) {
   return new Promise(function(resolve) {
@@ -114,8 +181,21 @@ var server = http.createServer(async function(req, res) {
       res.end(JSON.stringify({access_token: token}));
     } catch(e) {
       res.writeHead(500, {'Content-Type': 'application/json'});
-      res.end(JSON.stringify({error: String(e)}));
+      res.end(JSON.stringify({error: String(e && e.error_description || e && e.error || e)}));
     }
+    return;
+  }
+
+  // STATUS (diagnostico, sem segredos)
+  if (req.url === '/status' && req.method === 'GET') {
+    res.writeHead(200, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify({
+      armazenamento_permanente: !!process.env.DATA_DIR,
+      pasta: DATA_DIR,
+      token_valido: !!accessToken && Date.now() < tokenExpiry,
+      token_expira_em: tokenExpiry ? new Date(tokenExpiry).toISOString() : null,
+      vendedores: Object.keys(vendedores).length
+    }));
     return;
   }
 
@@ -167,4 +247,4 @@ var server = http.createServer(async function(req, res) {
 });
 
 var PORT = process.env.PORT || 3000;
-server.listen(PORT, function() { console.log('Server running on port ' + PORT); });
+server.listen(PORT, function() { console.log('Server running on port ' + PORT + ' | dados em ' + DATA_DIR); });
